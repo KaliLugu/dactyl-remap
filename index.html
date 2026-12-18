@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remappage — Dactyl Pico</title>
+<style>
+  :root {
+    --bg: #f4f3ef; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a65; --line: #dcdad3;
+    --key: #fbfaf7; --key-edge: #c9c6bd; --accent: #2f6fde; --accent-soft: #dfe9fb;
+    --warn: #b45309; --trns: #9a988f; --mod: #eef3ec; --layer: #f6ecdf;
+    --u: 54px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --panel: #212226; --ink: #ecebe6; --muted: #9a9993; --line: #34353a;
+      --key: #2a2b30; --key-edge: #45464d; --accent: #6b9cff; --accent-soft: #24324d;
+      --warn: #f0a24a; --trns: #74736d; --mod: #26302a; --layer: #352d22;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .group { display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  button, select, input[type=text] { font: inherit; color: inherit; background: var(--key); border: 1px solid var(--key-edge); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--accent-soft); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { color: var(--muted); font-size: 13px; }
+  #status.dirty { color: var(--warn); }
+  main { padding: 16px 20px 40px; max-width: 1180px; margin: 0 auto; }
+  .layers { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .layers .tab { border-radius: 6px 6px 0 0; }
+  .board-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; }
+  #board { position: relative; margin: 0 auto; }
+  .half-label { position: absolute; color: var(--muted); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+  .key { position: absolute; width: calc(var(--u) - 4px); height: calc(var(--u) - 4px); background: var(--key); border: 1px solid var(--key-edge);
+         border-bottom-width: 3px; border-radius: 7px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
+         text-align: center; padding: 2px; user-select: none; transition: border-color .08s, box-shadow .08s; }
+  .key:hover { border-color: var(--accent); }
+  .key.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); z-index: 2; }
+  .key.mod { background: var(--mod); }
+  .key.layerkey { background: var(--layer); }
+  .key.none .main { color: var(--trns); }
+  .key.trns .main { color: var(--trns); }
+  .key .main { font-weight: 600; font-size: 13px; line-height: 1.1; white-space: pre-line; word-break: break-all; }
+  .key .sub { font-size: 9.5px; color: var(--muted); line-height: 1.1; margin-top: 2px; }
+  .key .pos { position: absolute; top: 1px; left: 4px; font-size: 8px; color: var(--muted); opacity: .7; }
+  .key.trns .ghost { font-size: 10px; color: var(--trns); }
+  .editor { display: grid; grid-template-columns: 300px 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 860px) { .editor { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input[type=text], .field select { width: 100%; }
+  .current { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; padding: 6px 8px; background: var(--bg); border-radius: 6px; word-break: break-all; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+  .cats button { padding: 3px 9px; font-size: 13px; }
+  #palette { display: flex; flex-wrap: wrap; gap: 5px; max-height: 340px; overflow-y: auto; }
+  #palette button { min-width: 46px; height: 42px; padding: 2px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  #palette button .k { font-weight: 600; white-space: pre-line; }
+  #palette button .c { font-size: 9px; color: var(--muted); }
+  #palette .empty { color: var(--muted); }
+  details { margin-top: 16px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  pre#code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 12px; max-height: 420px; }
+  .warn { color: var(--warn); font-size: 13px; margin-top: 8px; }
+  .capture-on { animation: pulse 1.2s infinite; }
+  .key.hit { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .key.hit .sub, .key.hit .pos { color: #fff; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
+  /* Lecture USB (WebHID / Vial) */
+  .key.seen { box-shadow: inset 0 0 0 2px #3f9d5a; }
+  .key.pressed { background: #2f9e55; color: #fff; border-color: #237a41; box-shadow: 0 0 0 3px #b9e4c6; z-index: 3; }
+  .key.pressed .sub, .key.pressed .pos, .key.pressed .ghost { color: #fff; }
+  .key.combo { outline: 2px dashed var(--warn); outline-offset: 2px; }
+  #usbPanel { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; background: var(--panel);
+              border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 13px; }
+  #usbPanel .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--trns); display: inline-block; margin-right: 6px; }
+  #usbPanel.live .dot { background: #2f9e55; }
+  #usbPanel.waiting .dot { background: var(--warn); }
+  #usbPressed { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  #usbProgress { width: 120px; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--key-edge); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dactyl Pico — remappage</h1>
+  <div class="group" id="serverGroup">
+    <label for="kmSelect">Keymap</label>
+    <select id="kmSelect"></select>
+    <button id="reloadBtn" title="Relire keymap.c depuis le disque">Recharger</button>
+    <button id="saveBtn" class="primary" title="Écrire keymaps/&lt;nom&gt;/keymap.c (Ctrl+S)">Enregistrer</button>
+  </div>
+  <div class="group">
+    <button id="openBtn" title="Ouvrir un keymap.c">Ouvrir…</button>
+    <button id="downloadBtn" title="Télécharger keymap.c">Télécharger</button>
+    <button id="copyBtn">Copier le C</button>
+    <input type="file" id="fileInput" accept=".c,.h,.txt" hidden>
+  </div>
+  <div class="group">
+    <button id="usbBtn" title="Lire directement le Pico en USB (Chrome/Edge, firmware Vial) : keymap enregistrée + touches réellement appuyées">Connecter le clavier (USB)</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="group">
+    <label for="osLayout">Disposition de l'ordi</label>
+    <select id="osLayout">
+      <option value="azerty">AZERTY (FR)</option>
+      <option value="qwerty">QWERTY (US)</option>
+    </select>
+  </div>
+  <span id="status"></span>
+</header>
+
+<main>
+  <div class="layers" id="layers"></div>
+  <div class="board-wrap"><div id="board"></div></div>
+  <div id="usbPanel" hidden>
+    <span><span class="dot"></span><span id="usbState">Non connecté</span></span>
+    <progress id="usbProgress" max="50" value="0" hidden></progress>
+    <span>Appuyées : <span id="usbPressed">—</span></span>
+    <span id="usbSeen"></span>
+    <button id="usbResetSeen" title="Oublier les touches déjà détectées">Remettre à zéro</button>
+    <button id="usbReload" title="Relire la keymap enregistrée dans le clavier">Relire la keymap du clavier</button>
+    <button id="usbClose">Déconnecter</button>
+  </div>
+  <div id="warnings"></div>
+
+  <div class="editor">
+    <div class="card">
+      <h2>Touche sélectionnée</h2>
+      <div class="field">
+        <div id="selInfo" class="hint">Clique une touche du clavier ci-dessus.</div>
+      </div>
+      <div class="field">
+        <label for="rawInput">Code QMK (modifiable à la main)</label>
+        <input type="text" id="rawInput" spellcheck="false" placeholder="ex. KC_A, LT(1, KC_SPC), MO(2)">
+      </div>
+      <div class="field">
+        <label for="wrapSelect">Appliquer à la prochaine touche choisie</label>
+        <select id="wrapSelect">
+          <option value="">Rien (touche simple)</option>
+          <optgroup label="Tap / maintien">
+            <option value="LT">Couche si maintenue — LT(couche, …)</option>
+            <option value="LCTL_T">Ctrl si maintenue — LCTL_T(…)</option>
+            <option value="LSFT_T">Maj si maintenue — LSFT_T(…)</option>
+            <option value="LALT_T">Alt si maintenue — LALT_T(…)</option>
+            <option value="LGUI_T">Win si maintenue — LGUI_T(…)</option>
+            <option value="RALT_T">AltGr si maintenue — RALT_T(…)</option>
+          </optgroup>
+          <optgroup label="Combinaison">
+            <option value="LSFT">Maj + … — LSFT(…)</option>
+            <option value="RALT">AltGr + … — RALT(…)</option>
+            <option value="LCTL">Ctrl + … — LCTL(…)</option>
+            <option value="LALT">Alt + … — LALT(…)</option>
+            <option value="LGUI">Win + … — LGUI(…)</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="field" id="wrapLayerField" hidden>
+        <label for="wrapLayer">Couche pour LT</label>
+        <select id="wrapLayer"></select>
+      </div>
+      <div class="field" id="thumbField" hidden>
+        <label for="thumbSlot">Emplacement physique de ce pouce</label>
+        <select id="thumbSlot"></select>
+        <div class="hint">Change-le si le dessin ne correspond pas : les deux touches échangent leur place à l'écran (la keymap ne change pas).</div>
+      </div>
+      <div class="field row">
+        <button id="testBtn" title="Appuie sur les touches du Dactyl : la touche correspondante s'allume à l'écran">Tester le Dactyl</button>
+      </div>
+      <div class="field row">
+        <button id="captureBtn" title="Appuie ensuite sur une touche de ton clavier actuel">Capturer une touche</button>
+        <button id="noneBtn" title="KC_NO">Vider</button>
+        <button id="trnsBtn" title="KC_TRNS : laisse passer la couche du dessous">Transparente</button>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="autoAdvance" checked> Passer à la touche suivante après assignation</label>
+      </div>
+      <div class="hint">
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler · <kbd>Ctrl</kbd>+<kbd>S</kbd> enregistrer ·
+        <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> changer de touche · <kbd>Suppr</kbd> vider
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Codes</h2>
+      <div class="field"><input type="text" id="search" placeholder="Rechercher (ex. entrée, F5, volume, KC_SCLN…)" spellcheck="false"></div>
+      <div class="cats" id="cats"></div>
+      <div id="palette"></div>
+    </div>
+  </div>
+
+  <details>
+    <summary>Aperçu du keymap.c généré</summary>
+    <pre id="code"></pre>
+  </details>
+</main>
+
+<script>
+"use strict";
+
+/* ------------------------------------------------------------------ *
+ *  Géométrie du clavier (unités = largeur d'une touche)              *
+ *  Matrice : 6 rangées x 12 colonnes. C0-C5 = moitié droite (Pico),  *
+ *  C6-C11 = moitié gauche. R5 = pouces.                              *
+ *  Ajuste ces valeurs si le dessin ne colle pas à ton boîtier.       *
+ * ------------------------------------------------------------------ */
+const ROWS = 6, COLS = 12;
+// Décalage vertical des colonnes de la moitié gauche, de l'extérieur vers l'intérieur
+const STAGGER = [0.45, 0.45, 0.15, 0, 0.15, 0.3];
+const RIGHT_X = 9.4;          // début de la moitié droite (laisse la place aux pouces)
+// Sens physique des colonnes (vérifié sur le clavier) :
+//   moitié droite : C0 au bord extérieur (à droite), C5 près du centre
+//   moitié gauche : C6 au bord extérieur (à gauche), C11 près du centre (à confirmer)
+// Mettre MIRROR.<moitié> à false/true si une moitié tape « à l'envers ».
+const MIRROR = { left: false, right: true };
+
+// Bloc pouce du Dactyl Manuform (6 touches), d'après dactyl-manuform.clj : position du centre
+// de chaque touche en mm par rapport à l'origine du pouce (main droite, y vers l'avant) et
+// rotation autour de l'axe vertical. La main gauche en est le miroir.
+const THUMB_SLOTS = {
+  tr: { n: 1, mm: [-12, -16],     rot: 10, name: "haut, côté doigts" },
+  tl: { n: 2, mm: [-32, -15],     rot: 10, name: "haut, vers le centre" },
+  ml: { n: 3, mm: [-51, -25],     rot: 40, name: "le plus vers le centre" },
+  mr: { n: 4, mm: [-29, -40],     rot: 48, name: "milieu" },
+  br: { n: 5, mm: [-37.8, -55.3], rot: 54, name: "bas" },
+  bl: { n: 6, mm: [-56.3, -43.3], rot: 52, name: "bas, vers le centre" },
+};
+const MM_PER_U = 17;          // < 19 mm car le bloc est incliné : vue de dessus, il paraît plus serré
+// Câblage par défaut des pouces (colonne -> emplacement). Le vrai câblage se règle dans
+// l'interface (« Emplacement physique ») et est enregistré dans tools/remap/layout.json.
+const DEFAULT_THUMBS = {
+  right: { 0: "tr", 1: "tl", 2: "mr", 3: "ml", 4: "br", 5: "bl" },
+  left:  { 6: "tr", 7: "tl", 8: "mr", 9: "ml", 10: "br", 11: "bl" },
+};
+let THUMB_MAP = JSON.parse(JSON.stringify(DEFAULT_THUMBS));
+
+// position à l'écran (0..5, de gauche à droite) d'une colonne dans sa moitié, et inverse
+function visOf(c) {
+  return c >= 6 ? (MIRROR.left ? 11 - c : c - 6) : (MIRROR.right ? 5 - c : c);
+}
+function colAt(left, vis) {
+  return left ? (MIRROR.left ? 11 - vis : 6 + vis) : (MIRROR.right ? 5 - vis : vis);
+}
+
+// Renvoie le coin haut-gauche (avant rotation) et la rotation, appliquée autour du centre
+function keyGeometry(r, c) {
+  const left = c >= 6;
+  if (r < 5) {
+    const vis = visOf(c);                         // 0..5 de gauche à droite à l'écran
+    const off = left ? STAGGER[vis] : STAGGER[5 - vis];
+    return { x: (left ? 0 : RIGHT_X) + vis, y: r + off, rot: 0 };
+  }
+  // Origine du pouce : coin bas, côté centre, de la colonne de l'index (2e en partant du centre)
+  const slot = THUMB_SLOTS[THUMB_MAP[left ? "left" : "right"][c]];
+  const oy = 4 + STAGGER[4] + 1 + 3 / MM_PER_U;
+  const ox = left ? 4 - 6 / MM_PER_U : RIGHT_X + 2 + 6 / MM_PER_U;
+  const dx = slot.mm[0] / MM_PER_U, dy = -slot.mm[1] / MM_PER_U;
+  return { x: (left ? ox - dx : ox + dx) - 0.5, y: oy + dy - 0.5, rot: left ? slot.rot : -slot.rot, slot };
+}
+
+// Ordre visuel (navigation, avance automatique) : rangée par rangée, de gauche à droite
+const VISUAL_ORDER = [];
+function buildVisualOrder() {
+  VISUAL_ORDER.length = 0;
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) row.push(r * COLS + c);
+    row.sort((a, b) => keyGeometry(r, a % COLS).x - keyGeometry(r, b % COLS).x);
+    VISUAL_ORDER.push(...row);
+  }
+}
+buildVisualOrder();
+
+/* ------------------------------------------------------------------ *
+ *  Catalogue des codes                                               *
+ * ------------------------------------------------------------------ */
+const CATS = [];
+const KEYS = {};      // code -> {code, label, az?, desc, cat, basic, kind}
+function addCat(id, name) { CATS.push({ id, name, items: [] }); return id; }
+function add(cat, code, label, opts = {}) {
+  const k = { code, label, cat, basic: opts.basic !== false, kind: opts.kind || "", az: opts.az, desc: opts.desc || "" };
+  KEYS[code] = k;
+  CATS.find(c => c.id === cat).items.push(k);
+}
+
+addCat("alpha", "Lettres");
+for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") add("alpha", "KC_" + ch, ch);
+// En AZERTY, ces positions tapent autre chose
+Object.assign(KEYS.KC_A, { az: "Q" }); Object.assign(KEYS.KC_Q, { az: "A" });
+Object.assign(KEYS.KC_W, { az: "Z" }); Object.assign(KEYS.KC_Z, { az: "W" });
+Object.assign(KEYS.KC_M, { az: "," });
+
+addCat("num", "Chiffres");
+const AZ_NUM = { 1: "&", 2: "é", 3: "\"", 4: "'", 5: "(", 6: "-", 7: "è", 8: "_", 9: "ç", 0: "à" };
+for (const d of "1234567890") add("num", "KC_" + d, d, { az: AZ_NUM[d] + "\n" + d });
+
+addCat("punct", "Ponctuation");
+[
+  ["KC_MINS", "-", ")\n°"], ["KC_EQL", "=", "=\n+"], ["KC_LBRC", "[", "^\n¨"], ["KC_RBRC", "]", "$\n£"],
+  ["KC_BSLS", "\\", "*\nµ"], ["KC_NUHS", "# (ISO)", "*\nµ"], ["KC_SCLN", ";", "M"], ["KC_QUOT", "'", "ù\n%"],
+  ["KC_GRV", "`", "²"], ["KC_COMM", ",", ";\n."], ["KC_DOT", ".", ":\n/"], ["KC_SLSH", "/", "!\n§"],
+  ["KC_NUBS", "\\ (ISO)", "<\n>"],
+].forEach(([c, l, az]) => add("punct", c, l, { az }));
+
+addCat("edit", "Édition");
+[
+  ["KC_ESC", "Échap"], ["KC_TAB", "Tab"], ["KC_ENT", "Entrée"], ["KC_BSPC", "⌫"], ["KC_SPC", "Espace"],
+  ["KC_DEL", "Suppr"], ["KC_INS", "Inser"], ["KC_CAPS", "Verr\nMaj"], ["KC_APP", "Menu"],
+  ["KC_PSCR", "Impr\nÉcr"], ["KC_SCRL", "Arrêt\nDéfil"], ["KC_PAUS", "Pause"],
+].forEach(([c, l]) => add("edit", c, l));
+
+addCat("nav", "Navigation");
+[
+  ["KC_LEFT", "←"], ["KC_DOWN", "↓"], ["KC_UP", "↑"], ["KC_RGHT", "→"],
+  ["KC_HOME", "Début"], ["KC_END", "Fin"], ["KC_PGUP", "Pg ↑"], ["KC_PGDN", "Pg ↓"],
+].forEach(([c, l]) => add("nav", c, l));
+
+addCat("mods", "Modificateurs");
+[
+  ["KC_LCTL", "Ctrl"], ["KC_LSFT", "Maj"], ["KC_LALT", "Alt"], ["KC_LGUI", "Win"],
+  ["KC_RCTL", "Ctrl\ndroit"], ["KC_RSFT", "Maj\ndroite"], ["KC_RALT", "AltGr"], ["KC_RGUI", "Win\ndroit"],
+].forEach(([c, l]) => add("mods", c, l, { kind: "mod" }));
+[
+  ["OSM(MOD_LSFT)", "Maj\n1 coup"], ["OSM(MOD_LCTL)", "Ctrl\n1 coup"], ["OSM(MOD_LALT)", "Alt\n1 coup"],
+  ["OSM(MOD_LGUI)", "Win\n1 coup"], ["OSM(MOD_RALT)", "AltGr\n1 coup"],
+].forEach(([c, l]) => add("mods", c, l, { kind: "mod", basic: false, desc: "one-shot" }));
+
+addCat("fn", "F1–F24");
+for (let i = 1; i <= 24; i++) add("fn", "KC_F" + i, "F" + i);
+
+addCat("numpad", "Pavé num.");
+[
+  ["KC_NUM", "Verr\nNum"], ["KC_PSLS", "/"], ["KC_PAST", "*"], ["KC_PMNS", "-"], ["KC_PPLS", "+"],
+  ["KC_PENT", "Entrée"], ["KC_PDOT", "."], ["KC_PEQL", "="],
+].forEach(([c, l]) => add("numpad", c, l, { desc: "pavé numérique" }));
+for (const d of "7894561230") add("numpad", "KC_P" + d, d, { desc: "pavé numérique" });
+
+addCat("media", "Média");
+[
+  ["KC_MUTE", "Muet"], ["KC_VOLD", "Vol −"], ["KC_VOLU", "Vol +"], ["KC_MPLY", "Lecture\nPause"],
+  ["KC_MPRV", "Préc."], ["KC_MNXT", "Suiv."], ["KC_MSTP", "Stop"], ["KC_BRID", "Lum −"], ["KC_BRIU", "Lum +"],
+  ["KC_CALC", "Calc"], ["KC_MYCM", "Poste"], ["KC_WSCH", "Rech.\nweb"], ["KC_MAIL", "Mail"],
+].forEach(([c, l]) => add("media", c, l, { basic: false, desc: "touche multimédia" }));
+
+addCat("layers", "Couches");   // rempli dynamiquement selon le nombre de couches
+
+addCat("azsym", "Symboles AZERTY");
+// Symboles à taper sur un ordi en AZERTY : combinaison Maj / AltGr correspondante
+[
+  ["LSFT(KC_1)", "1"], ["LSFT(KC_2)", "2"], ["LSFT(KC_3)", "3"], ["LSFT(KC_4)", "4"], ["LSFT(KC_5)", "5"],
+  ["LSFT(KC_6)", "6"], ["LSFT(KC_7)", "7"], ["LSFT(KC_8)", "8"], ["LSFT(KC_9)", "9"], ["LSFT(KC_0)", "0"],
+  ["RALT(KC_2)", "~"], ["RALT(KC_3)", "#"], ["RALT(KC_4)", "{"], ["RALT(KC_5)", "["], ["RALT(KC_6)", "|"],
+  ["RALT(KC_7)", "`"], ["RALT(KC_8)", "\\"], ["RALT(KC_9)", "^"], ["RALT(KC_0)", "@"], ["RALT(KC_MINS)", "]"],
+  ["RALT(KC_EQL)", "}"], ["RALT(KC_E)", "€"], ["RALT(KC_RBRC)", "¤"],
+  ["KC_NUBS", "<"], ["LSFT(KC_NUBS)", ">"], ["LSFT(KC_EQL)", "+"], ["LSFT(KC_QUOT)", "%"], ["LSFT(KC_M)", "?"],
+  ["LSFT(KC_COMM)", "."], ["LSFT(KC_DOT)", "/"], ["LSFT(KC_SLSH)", "§"], ["LSFT(KC_MINS)", "°"],
+  ["LSFT(KC_NUHS)", "µ"], ["LSFT(KC_RBRC)", "£"], ["LSFT(KC_LBRC)", "¨"],
+].forEach(([c, l]) => { if (!KEYS[c]) add("azsym", c, l, { basic: false, desc: "AZERTY" }); else CATS.find(x => x.id === "azsym").items.push({ ...KEYS[c], label: l, az: l }); });
+const AZ_COMBO = {};   // "LSFT(KC_1)" -> "1"
+CATS.find(c => c.id === "azsym").items.forEach(k => { AZ_COMBO[k.code] = k.az || k.label; });
+
+addCat("special", "Spécial");
+add("special", "KC_NO", "∅", { basic: false, desc: "aucune action" });
+add("special", "KC_TRNS", "▽", { basic: false, desc: "transparente" });
+add("special", "QK_BOOT", "Boot\nloader", { basic: false, desc: "redémarre en mode BOOTSEL" });
+add("special", "QK_RBT", "Reboot", { basic: false });
+add("special", "EE_CLR", "Reset\nEEPROM", { basic: false });
+add("special", "QK_GESC", "Échap\n²", { basic: false, desc: "Échap, ou ` avec Maj/Win" });
+add("special", "NK_TOGG", "NKRO\non/off", { basic: false });
+add("special", "QK_REP", "Répéter", { basic: false, desc: "répète la dernière touche (si activé)" });
+
+// Alias acceptés en lecture
+const ALIASES = {
+  XXXXXXX: "KC_NO", _______: "KC_TRNS", KC_TRANSPARENT: "KC_TRNS", KC_TRANS: "KC_TRNS", KC_NO: "KC_NO",
+  RESET: "QK_BOOT", QK_BOOTLOADER: "QK_BOOT", KC_ENTER: "KC_ENT", KC_ESCAPE: "KC_ESC", KC_BACKSPACE: "KC_BSPC",
+  KC_SPACE: "KC_SPC", KC_DELETE: "KC_DEL", KC_INSERT: "KC_INS", KC_RIGHT: "KC_RGHT", KC_PGDOWN: "KC_PGDN",
+  KC_LCTRL: "KC_LCTL", KC_RCTRL: "KC_RCTL", KC_LSHIFT: "KC_LSFT", KC_RSHIFT: "KC_RSFT", KC_LEFT_CTRL: "KC_LCTL",
+  KC_LEFT_SHIFT: "KC_LSFT", KC_LEFT_ALT: "KC_LALT", KC_LEFT_GUI: "KC_LGUI", KC_RIGHT_CTRL: "KC_RCTL",
+  KC_RIGHT_SHIFT: "KC_RSFT", KC_RIGHT_ALT: "KC_RALT", KC_RIGHT_GUI: "KC_RGUI", KC_ALGR: "KC_RALT",
+  KC_LCMD: "KC_LGUI", KC_LWIN: "KC_LGUI", KC_RCMD: "KC_RGUI", KC_RWIN: "KC_RGUI", KC_MINUS: "KC_MINS",
+  KC_EQUAL: "KC_EQL", KC_SEMICOLON: "KC_SCLN", KC_QUOTE: "KC_QUOT", KC_GRAVE: "KC_GRV", KC_COMMA: "KC_COMM",
+  KC_SLASH: "KC_SLSH", KC_BACKSLASH: "KC_BSLS", KC_CAPS_LOCK: "KC_CAPS", KC_PRINT_SCREEN: "KC_PSCR",
+  KC_APPLICATION: "KC_APP", KC_LEFT_BRACKET: "KC_LBRC", KC_RIGHT_BRACKET: "KC_RBRC",
+  KC_AUDIO_MUTE: "KC_MUTE", KC_AUDIO_VOL_UP: "KC_VOLU", KC_AUDIO_VOL_DOWN: "KC_VOLD",
+  KC_MEDIA_PLAY_PAUSE: "KC_MPLY", KC_MEDIA_NEXT_TRACK: "KC_MNXT", KC_MEDIA_PREV_TRACK: "KC_MPRV",
+};
+function normalize(code) {
+  code = code.trim().replace(/\s+/g, " ");
+  if (ALIASES[code]) return ALIASES[code];
+  // normalise les espaces dans les appels : LT(1,KC_A) -> LT(1, KC_A)
+  return code.replace(/\s*\(\s*/g, "(").replace(/\s*\)/g, ")").replace(/\s*,\s*/g, ", ");
+}
+
+const MOD_NAMES = { LCTL: "Ctrl", LSFT: "Maj", LALT: "Alt", LGUI: "Win", RCTL: "Ctrl D", RSFT: "Maj D", RALT: "AltGr", RGUI: "Win D",
+  C: "Ctrl", S: "Maj", A: "Alt", G: "Win", LCA: "Ctrl+Alt", LSA: "Maj+Alt", MEH: "Meh", HYPR: "Hyper", LCS: "Ctrl+Maj", LAG: "Alt+Win" };
+const LAYER_FN = { MO: "Maintien", TG: "Bascule", TO: "Aller à", OSL: "1 coup", TT: "Tap-bascule", DF: "Défaut" };
+
+function splitArgs(s) {
+  const out = []; let depth = 0, cur = "";
+  for (const ch of s) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) { out.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  if (cur.trim() !== "") out.push(cur.trim());
+  return out;
+}
+
+/* Étiquette affichée pour un code : {main, sub, cls} */
+function labelOf(code) {
+  const az = state.os === "azerty";
+  if (az && AZ_COMBO[code]) return { main: AZ_COMBO[code], sub: code.startsWith("RALT") ? "AltGr" : "", cls: "" };
+  const k = KEYS[code];
+  if (k && k.cat !== "azsym") {
+    return {
+      main: az && k.az ? k.az : k.label,
+      sub: k.cat === "numpad" ? "pavé" : "",
+      cls: k.kind === "mod" ? "mod" : (code === "KC_NO" ? "none" : code === "KC_TRNS" ? "trns" : ""),
+    };
+  }
+  const m = code.match(/^([A-Z_0-9]+)\((.*)\)$/s);
+  if (m) {
+    const fn = m[1], args = splitArgs(m[2]);
+    if (LAYER_FN[fn]) return { main: fn + " " + args[0], sub: LAYER_FN[fn], cls: "layerkey" };
+    if (fn === "LT") return { main: labelOf(args[1] || "").main, sub: "couche " + args[0], cls: "layerkey" };
+    if (fn === "OSM") return { main: args[0].replace(/MOD_/g, ""), sub: "1 coup", cls: "mod" };
+    if (fn === "MT") return { main: labelOf(args[1] || "").main, sub: args[0].replace(/MOD_/g, ""), cls: "mod" };
+    const tap = fn.match(/^([A-Z]+)_T$/);
+    if (tap) return { main: labelOf(args[0] || "").main, sub: (MOD_NAMES[tap[1]] || tap[1]) + " maint.", cls: "mod" };
+    if (MOD_NAMES[fn]) return { main: labelOf(args[0] || "").main, sub: MOD_NAMES[fn] + " +", cls: "" };
+    return { main: fn, sub: args.join(", "), cls: "" };
+  }
+  return { main: code.replace(/^(KC_|QK_)/, ""), sub: "", cls: "" };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Lecture / écriture de keymap.c                                    *
+ * ------------------------------------------------------------------ */
+const NKEYS = ROWS * COLS;
+const DEFAULT_FILE = `#include QMK_KEYBOARD_H
+
+const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
+    [0] = LAYOUT(
+${Array(ROWS).fill("        " + Array(COLS).fill("KC_NO").join(", ")).join(",\n")}
+    )
+};
+`;
+
+function stripComments(s) {
+  return s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+}
+
+function matchClose(text, openIdx, open, close) {
+  // renvoie l'index du caractère fermant correspondant (en ignorant commentaires et chaînes)
+  let depth = 0;
+  for (let i = openIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "/" && text[i + 1] === "/") { i = text.indexOf("\n", i); if (i < 0) return -1; continue; }
+    if (ch === "/" && text[i + 1] === "*") { i = text.indexOf("*/", i + 2); if (i < 0) return -1; i++; continue; }
+    if (ch === '"' || ch === "'") { for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === "\\") i++; continue; }
+    if (ch === open) depth++;
+    else if (ch === close && --depth === 0) return i;
+  }
+  return -1;
+}
+
+function parseKeymap(text) {
+  const decl = /const\s+uint16_t\s+PROGMEM\s+keymaps\s*\[\s*\]\s*\[\s*MATRIX_ROWS\s*\]\s*\[\s*MATRIX_COLS\s*\]\s*=\s*\{/m.exec(text);
+  if (!decl) throw new Error("Tableau « keymaps[][MATRIX_ROWS][MATRIX_COLS] » introuvable dans le fichier.");
+  const open = decl.index + decl[0].length - 1;
+  const close = matchClose(text, open, "{", "}");
+  if (close < 0) throw new Error("Accolade fermante du tableau keymaps introuvable.");
+  let end = close + 1;
+  const semi = /^\s*;/.exec(text.slice(end));
+  if (semi) end += semi[0].length;
+
+  const body = text.slice(open + 1, close);
+  const layers = [], warnings = [];
+  const re = /\[\s*([^\]]+?)\s*\]\s*=\s*(LAYOUT\w*)\s*\(/g;
+  let m;
+  while ((m = re.exec(body))) {
+    const pOpen = m.index + m[0].length - 1;
+    const pClose = matchClose(body, pOpen, "(", ")");
+    if (pClose < 0) throw new Error(`Parenthèse fermante introuvable pour la couche [${m[1]}].`);
+    let keys = splitArgs(stripComments(body.slice(pOpen + 1, pClose))).map(normalize);
+    if (keys.length !== NKEYS) {
+      warnings.push(`Couche [${m[1]}] : ${keys.length} touches au lieu de ${NKEYS} (complétée / tronquée).`);
+      keys = keys.slice(0, NKEYS); while (keys.length < NKEYS) keys.push("KC_NO");
+    }
+    layers.push({ name: m[1], macro: m[2], keys });
+    re.lastIndex = pClose;
+  }
+  if (!layers.length) throw new Error("Aucune couche « [n] = LAYOUT(...) » trouvée.");
+  return { pre: text.slice(0, decl.index), post: text.slice(end), layers, warnings };
+}
+
+function generateArray(layers) {
+  let out = "const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {\n";
+  layers.forEach((layer, li) => {
+    const w = Math.max(...layer.keys.map(k => k.length)) + 1;
+    out += `    [${layer.name}] = ${layer.macro}(\n`;
+    const rTxt = MIRROR.right ? "moitié droite : C0 (bord) -> C5 (centre)" : "moitié droite : C0 (centre) -> C5 (bord)";
+    const lTxt = MIRROR.left ? "moitié gauche : C6 (centre) -> C11 (bord)" : "moitié gauche : C6 (bord) -> C11 (centre)";
+    out += `        // ${rTxt.padEnd(6 * (w + 1) + 1)}${lTxt}\n`;
+    for (let r = 0; r < ROWS; r++) {
+      const cells = [];
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c, last = idx === NKEYS - 1;
+        let cell = layer.keys[idx] + (last ? "" : ",");
+        if (!last) cell = cell.padEnd(w);
+        cells.push(cell + (c === 5 ? "  " : ""));
+      }
+      if (r === 5) out += "        // R5 : pouces\n";
+      out += "        " + cells.join(" ").trimEnd() + "\n";
+    }
+    out += "    )" + (li < layers.length - 1 ? "," : "") + "\n";
+  });
+  return out + "};";
+}
+
+function generateFile() {
+  return state.pre + generateArray(state.layers) + state.post;
+}
+
+/* ------------------------------------------------------------------ *
+ *  État et rendu                                                     *
+ * ------------------------------------------------------------------ */
+const state = {
+  hits: new Set(), test: false,
+  os: localStorage.getItem("dactyl-remap-os") || "azerty",
+  pre: "", post: "", layers: [], layer: 0, sel: null,
+  keymap: null, server: false, dirty: false, undo: [], cat: "alpha", capture: false, warnings: [],
+};
+const $ = id => document.getElementById(id);
+// Connexion USB au clavier (voir « Lecture directe du clavier »)
+const usb = { dev: null, unlocked: false, combo: [], pressed: new Set(), seen: new Set(), run: 0 };
+
+function load(text, source) {
+  const p = parseKeymap(text);
+  Object.assign(state, { pre: p.pre, post: p.post, layers: p.layers, warnings: p.warnings, layer: 0, undo: [], dirty: false });
+  if (state.sel == null) state.sel = VISUAL_ORDER[0];
+  setStatus(source ? "Chargé : " + source : "");
+  renderAll();
+}
+
+function setStatus(msg) {
+  const s = $("status");
+  s.textContent = state.dirty ? "● Modifications non enregistrées" : msg;
+  s.className = state.dirty ? "dirty" : "";
+}
+
+function markDirty() { state.dirty = true; setStatus(); renderCode(); }
+
+function pushUndo() {
+  state.undo.push(JSON.stringify(state.layers));
+  if (state.undo.length > 200) state.undo.shift();
+}
+
+function assign(code, { advance = true } = {}) {
+  if (state.sel == null) return;
+  code = normalize(code);
+  const L = state.layers[state.layer];
+  if (L.keys[state.sel] === code) { if (advance) advanceSel(); return; }
+  pushUndo();
+  L.keys[state.sel] = code;
+  markDirty();
+  if (advance && $("autoAdvance").checked) advanceSel(); else renderBoard();
+  renderSel();
+}
+
+function advanceSel(step = 1) {
+  const i = VISUAL_ORDER.indexOf(state.sel);
+  state.sel = VISUAL_ORDER[(i + step + NKEYS) % NKEYS];
+  renderBoard(); renderSel();
+}
+
+function resolveTrns(idx) {
+  for (let l = state.layer - 1; l >= 0; l--) {
+    const c = state.layers[l].keys[idx];
+    if (c !== "KC_TRNS") return c;
+  }
+  return null;
+}
+
+function renderBoard() {
+  const board = $("board");
+  const U = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--u"));
+  board.innerHTML = "";
+  let maxX = 0, maxY = 0;
+  const L = state.layers[state.layer];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const idx = r * COLS + c, g = keyGeometry(r, c), code = L.keys[idx];
+    const lab = labelOf(code);
+    const el = document.createElement("div");
+    el.className = "key " + lab.cls + (idx === state.sel ? " sel" : "");
+    el.style.left = g.x * U + "px";
+    el.style.top = (g.y + 0.5) * U + "px";
+    if (g.rot) el.style.transform = `rotate(${g.rot}deg)`;
+    if (state.hits.has(idx)) el.classList.add("hit");
+    if (usb.seen.has(idx)) el.classList.add("seen");
+    if (usb.pressed.has(idx)) el.classList.add("pressed");
+    if (usb.dev && !usb.unlocked && usb.combo.includes(idx)) el.classList.add("combo");
+    el.title = `R${r} C${c}${g.slot ? " — pouce " + g.slot.n + " (" + g.slot.name + ")" : ""}  —  ${code}`;
+    el.innerHTML = `<span class="pos">${r},${c}${g.slot ? " · P" + g.slot.n : ""}</span>`;
+    const main = document.createElement("span"); main.className = "main"; main.textContent = lab.main;
+    el.appendChild(main);
+    if (code === "KC_TRNS" && state.layer > 0) {
+      const under = resolveTrns(idx);
+      if (under) { const g2 = document.createElement("span"); g2.className = "ghost"; g2.textContent = labelOf(under).main; el.appendChild(g2); }
+    } else if (lab.sub) {
+      const sub = document.createElement("span"); sub.className = "sub"; sub.textContent = lab.sub; el.appendChild(sub);
+    }
+    el.addEventListener("click", () => { state.sel = idx; renderBoard(); renderSel(); });
+    board.appendChild(el);
+    maxX = Math.max(maxX, g.x + 1.4); maxY = Math.max(maxY, g.y + 1.6);
+  }
+  const lbl = (txt, x) => { const d = document.createElement("div"); d.className = "half-label"; d.textContent = txt; d.style.left = x * U + "px"; d.style.top = "0px"; board.appendChild(d); };
+  lbl(`Moitié gauche · C${colAt(true, 0)} → C${colAt(true, 5)}`, 0);
+  lbl(`Moitié droite (Pico) · C${colAt(false, 0)} → C${colAt(false, 5)}`, RIGHT_X);
+  board.style.width = maxX * U + "px";
+  board.style.height = (maxY + 0.3) * U + "px";
+}
+
+function renderLayers() {
+  const box = $("layers");
+  box.innerHTML = "";
+  state.layers.forEach((L, i) => {
+    const b = document.createElement("button");
+    b.className = "tab" + (i === state.layer ? " on" : "");
+    b.textContent = "Couche " + L.name;
+    b.onclick = () => { state.layer = i; renderAll(); };
+    box.appendChild(b);
+  });
+  const addB = document.createElement("button");
+  addB.textContent = "+ Couche";
+  addB.title = "Ajoute une couche transparente";
+  addB.onclick = () => {
+    pushUndo();
+    const nums = state.layers.map(l => parseInt(l.name, 10)).filter(n => !isNaN(n));
+    const name = String(nums.length ? Math.max(...nums) + 1 : state.layers.length);
+    state.layers.push({ name, macro: state.layers[0].macro, keys: Array(NKEYS).fill("KC_TRNS") });
+    state.layer = state.layers.length - 1;
+    markDirty(); renderAll();
+  };
+  box.appendChild(addB);
+  if (state.layers.length > 1) {
+    const del = document.createElement("button");
+    del.textContent = "Supprimer cette couche";
+    del.onclick = () => {
+      if (!confirm(`Supprimer la couche ${state.layers[state.layer].name} ?`)) return;
+      pushUndo();
+      state.layers.splice(state.layer, 1);
+      state.layer = Math.max(0, state.layer - 1);
+      markDirty(); renderAll();
+    };
+    box.appendChild(del);
+  }
+}
+
+function layerNames() { return state.layers.map(l => l.name); }
+
+function renderCats() {
+  const lc = CATS.find(c => c.id === "layers");
+  lc.items = [];
+  for (const n of layerNames()) for (const fn of Object.keys(LAYER_FN)) {
+    lc.items.push({ code: `${fn}(${n})`, label: `${fn} ${n}`, cat: "layers", basic: false, desc: LAYER_FN[fn] });
+  }
+  const box = $("cats");
+  box.innerHTML = "";
+  for (const c of CATS) {
+    if (c.id === "azsym" && state.os !== "azerty") continue;
+    const b = document.createElement("button");
+    b.textContent = c.name;
+    b.className = c.id === state.cat && !$("search").value ? "on" : "";
+    b.onclick = () => { state.cat = c.id; $("search").value = ""; renderCats(); renderPalette(); };
+    box.appendChild(b);
+  }
+  const wl = $("wrapLayer"), cur = wl.value;
+  wl.innerHTML = layerNames().map(n => `<option>${n}</option>`).join("");
+  if (layerNames().includes(cur)) wl.value = cur; else if (state.layers.length > 1) wl.value = layerNames()[1];
+}
+
+function paletteItems() {
+  const q = $("search").value.trim().toLowerCase();
+  if (!q) {
+    const items = CATS.find(c => c.id === state.cat).items;
+    // lettres dans l'ordre alphabétique de ce qu'elles tapent (A = KC_Q en AZERTY)
+    if (state.cat === "alpha") return [...items].sort((a, b) => labelOf(a.code).main.localeCompare(labelOf(b.code).main));
+    return items;
+  }
+  const seen = new Set(), out = [];
+  for (const c of CATS) for (const k of c.items) {
+    if (c.id === "azsym" && state.os !== "azerty") continue;
+    const lab = labelOf(k.code).main + " " + k.label;
+    const hay = (k.code + " " + lab + " " + (k.desc || "") + " " + c.name).toLowerCase();
+    if (hay.includes(q) && !seen.has(k.code)) { seen.add(k.code); out.push(k); }
+  }
+  return out;
+}
+
+function wrapCode(k) {
+  const w = $("wrapSelect").value;
+  if (!w || !k.basic) return k.code;
+  if (w === "LT") return `LT(${$("wrapLayer").value}, ${k.code})`;
+  return `${w}(${k.code})`;
+}
+
+function renderPalette() {
+  const box = $("palette");
+  box.innerHTML = "";
+  const items = paletteItems();
+  if (!items.length) { box.innerHTML = '<span class="empty">Aucun code. Tu peux le taper dans « Code QMK ».</span>'; return; }
+  for (const k of items) {
+    const b = document.createElement("button");
+    const lab = labelOf(k.code);
+    b.title = k.code + (k.desc ? " — " + k.desc : "");
+    b.innerHTML = `<span class="k"></span><span class="c"></span>`;
+    b.querySelector(".k").textContent = lab.main;
+    b.querySelector(".c").textContent = k.code.length > 14 ? lab.sub || "" : k.code;
+    b.onclick = () => assign(wrapCode(k));
+    box.appendChild(b);
+  }
+}
+
+function renderSel() {
+  const info = $("selInfo"), raw = $("rawInput");
+  if (state.sel == null) { info.textContent = "Clique une touche du clavier ci-dessus."; raw.value = ""; return; }
+  const r = Math.floor(state.sel / COLS), c = state.sel % COLS;
+  const code = state.layers[state.layer].keys[state.sel];
+  const half = c >= 6 ? "moitié gauche" : "moitié droite";
+  info.innerHTML = "";
+  const d = document.createElement("div"); d.className = "current"; d.textContent = code;
+  info.append(`R${r} · C${c} (${half}${r === 5 ? ", pouce" : ""}) — couche ${state.layers[state.layer].name}`, d);
+  if (document.activeElement !== raw) raw.value = code;
+  const tf = $("thumbField");
+  tf.hidden = r !== 5;
+  if (r === 5) {
+    const side = c >= 6 ? "left" : "right";
+    $("thumbSlot").innerHTML = Object.entries(THUMB_SLOTS).sort((a, b) => a[1].n - b[1].n)
+      .map(([id, sl]) => `<option value="${id}">Pouce ${sl.n} — ${sl.name}</option>`).join("");
+    $("thumbSlot").value = THUMB_MAP[side][c];
+  }
+}
+
+function setThumbSlot(slotId) {
+  const c = state.sel % COLS, side = c >= 6 ? "left" : "right", map = THUMB_MAP[side];
+  const other = Object.keys(map).find(k => map[k] === slotId);
+  map[other] = map[c]; map[c] = slotId;
+  buildVisualOrder(); renderBoard(); renderSel(); saveLayout();
+}
+
+async function saveLayout() {
+  const body = JSON.stringify({ thumbs: THUMB_MAP }, null, 2);
+  localStorage.setItem("dactyl-remap-layout", body);
+  if (!state.server) return;
+  try { await api("/api/layout", { method: "POST", body, headers: { "Content-Type": "application/json" } }); setStatus("Emplacement des pouces enregistré dans tools/remap/layout.json"); }
+  catch (err) { alert("Échec de l'enregistrement du placement : " + err.message); }
+}
+
+function applyLayout(obj) {
+  if (!obj || !obj.thumbs) return;
+  for (const side of ["left", "right"]) {
+    const m = obj.thumbs[side], def = DEFAULT_THUMBS[side];
+    if (!m) continue;
+    const cols = Object.keys(def), slots = cols.map(k => m[k]);
+    // valide : chaque colonne a un emplacement, tous différents
+    if (slots.every(sl => THUMB_SLOTS[sl]) && new Set(slots).size === cols.length) THUMB_MAP[side] = { ...m };
+  }
+  buildVisualOrder();
+}
+
+// Mode test : la touche pressée sur le Dactyl s'allume (suppose que le firmware flashé = keymap affichée)
+function testHit(code) {
+  const re = new RegExp("(^|[(\\s])" + code + "\\)*$");
+  const L = state.layers[state.layer];
+  const idx = [];
+  L.keys.forEach((k, i) => { if (k === code || re.test(k)) idx.push(i); });
+  state.hits = new Set(idx);
+  renderBoard();
+  clearTimeout(testHit.t);
+  testHit.t = setTimeout(() => { state.hits.clear(); renderBoard(); }, 900);
+  if (idx.length === 1) { state.sel = idx[0]; renderBoard(); renderSel(); }
+  setStatus(idx.length ? `${code} → ` + idx.map(i => `R${Math.floor(i / COLS)} C${i % COLS}`).join(", ")
+                       : `${code} : absent de la couche ${L.name} affichée`);
+}
+function setTest(on) {
+  state.test = on;
+  if (on) setCapture(false);
+  $("testBtn").classList.toggle("on", on);
+  $("testBtn").classList.toggle("capture-on", on);
+  $("testBtn").textContent = on ? "Test en cours… (clic pour arrêter)" : "Tester le Dactyl";
+}
+
+function renderWarnings() {
+  const w = [...state.warnings];
+  if (state.keymap === "vial" && state.layers.length > 4)
+    w.push(`Vial est configuré pour 4 couches (DYNAMIC_KEYMAP_LAYER_COUNT dans keymaps/vial/config.h) : les couches au-delà seront ignorées.`);
+  const names = layerNames();
+  for (const L of state.layers) for (const code of L.keys) {
+    const m = code.match(/^(MO|TG|TO|OSL|TT|DF|LT)\(([^,)]+)/);
+    if (m && !names.includes(m[2].trim())) { w.push(`${code} sur la couche ${L.name} vise une couche qui n'existe pas.`); }
+  }
+  $("warnings").innerHTML = [...new Set(w)].map(t => `<div class="warn">⚠ ${t.replace(/</g, "&lt;")}</div>`).join("");
+}
+
+function renderCode() { $("code").textContent = generateFile(); renderWarnings(); }
+
+function renderAll() { renderLayers(); renderBoard(); renderCats(); renderPalette(); renderSel(); renderCode(); setStatus($("status").textContent); }
+
+/* ------------------------------------------------------------------ *
+ *  Capture d'une touche du clavier physique (event.code = position   *
+ *  US, donc indépendant de la disposition de l'OS)                   *
+ * ------------------------------------------------------------------ */
+const CODE_MAP = {
+  Minus: "KC_MINS", Equal: "KC_EQL", BracketLeft: "KC_LBRC", BracketRight: "KC_RBRC", Semicolon: "KC_SCLN",
+  Quote: "KC_QUOT", Backquote: "KC_GRV", Comma: "KC_COMM", Period: "KC_DOT", Slash: "KC_SLSH",
+  IntlBackslash: "KC_NUBS", Enter: "KC_ENT", Escape: "KC_ESC", Backspace: "KC_BSPC", Tab: "KC_TAB",
+  Space: "KC_SPC", CapsLock: "KC_CAPS", ArrowLeft: "KC_LEFT", ArrowRight: "KC_RGHT", ArrowUp: "KC_UP",
+  ArrowDown: "KC_DOWN", Home: "KC_HOME", End: "KC_END", PageUp: "KC_PGUP", PageDown: "KC_PGDN",
+  Insert: "KC_INS", Delete: "KC_DEL", PrintScreen: "KC_PSCR", ScrollLock: "KC_SCRL", Pause: "KC_PAUS",
+  ContextMenu: "KC_APP", ShiftLeft: "KC_LSFT", ShiftRight: "KC_RSFT", ControlLeft: "KC_LCTL",
+  ControlRight: "KC_RCTL", AltLeft: "KC_LALT", AltRight: "KC_RALT", MetaLeft: "KC_LGUI", MetaRight: "KC_RGUI",
+  OSLeft: "KC_LGUI", OSRight: "KC_RGUI", NumLock: "KC_NUM", NumpadDivide: "KC_PSLS", NumpadMultiply: "KC_PAST",
+  NumpadSubtract: "KC_PMNS", NumpadAdd: "KC_PPLS", NumpadEnter: "KC_PENT", NumpadDecimal: "KC_PDOT",
+  NumpadEqual: "KC_PEQL", AudioVolumeMute: "KC_MUTE", AudioVolumeUp: "KC_VOLU", AudioVolumeDown: "KC_VOLD",
+  MediaPlayPause: "KC_MPLY", MediaTrackNext: "KC_MNXT", MediaTrackPrevious: "KC_MPRV",
+};
+function codeFromEvent(e) {
+  let m;
+  if ((m = e.code.match(/^Key([A-Z])$/))) return "KC_" + m[1];
+  if ((m = e.code.match(/^Digit(\d)$/))) return "KC_" + m[1];
+  if ((m = e.code.match(/^F(\d{1,2})$/))) return "KC_F" + m[1];
+  if ((m = e.code.match(/^Numpad(\d)$/))) return "KC_P" + m[1];
+  // touche à gauche d'Entrée : # sur ISO (AZERTY : * µ), \ sur ANSI
+  if (e.code === "Backslash") return state.os === "azerty" ? "KC_NUHS" : "KC_BSLS";
+  return CODE_MAP[e.code] || null;
+}
+function setCapture(on) {
+  state.capture = on;
+  if (on && state.test) setTest(false);
+  $("captureBtn").classList.toggle("on", on);
+  $("captureBtn").classList.toggle("capture-on", on);
+  $("captureBtn").textContent = on ? "Appuie sur une touche… (clic pour arrêter)" : "Capturer une touche";
+}
+
+document.addEventListener("keydown", e => {
+  if (state.test) {
+    const code = codeFromEvent(e);
+    if (code) { e.preventDefault(); e.stopPropagation(); testHit(code); }
+    return;
+  }
+  if (state.capture) {
+    const code = codeFromEvent(e);
+    e.preventDefault(); e.stopPropagation();
+    if (code) { assign(wrapCode(KEYS[code] || { code, basic: true })); }
+    if (!$("autoAdvance").checked) setCapture(false);
+    return;
+  }
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+  if (typing) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (state.undo.length) { state.layers = JSON.parse(state.undo.pop()); state.layer = Math.min(state.layer, state.layers.length - 1); markDirty(); renderAll(); }
+    return;
+  }
+  if (state.sel == null) return;
+  const r = Math.floor(state.sel / COLS), c = state.sel % COLS;
+  const vis = VISUAL_ORDER.indexOf(state.sel) % 12;
+  const at = (row, v) => VISUAL_ORDER[row * 12 + v];
+  if (e.key === "ArrowLeft") { e.preventDefault(); state.sel = at(r, Math.max(0, vis - 1)); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); state.sel = at(r, Math.min(11, vis + 1)); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); state.sel = at(Math.max(0, r - 1), vis); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); state.sel = at(Math.min(ROWS - 1, r + 1), vis); }
+  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); assign("KC_NO", { advance: false }); return; }
+  else return;
+  renderBoard(); renderSel();
+});
+
+/* ------------------------------------------------------------------ *
+ *  Fichiers et serveur local                                         *
+ * ------------------------------------------------------------------ */
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function loadFromServer(name) {
+  const { text } = await api("/api/keymap?name=" + encodeURIComponent(name));
+  state.keymap = name;
+  load(text, `keymaps/${name}/keymap.c`);
+}
+
+async function save() {
+  if (!state.server) { download(); return; }
+  try {
+    const r = await api("/api/keymap?name=" + encodeURIComponent(state.keymap), { method: "POST", body: generateFile(), headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    state.dirty = false;
+    const cmd = state.keymap === "vial" ? "make  (ou make flash)" : `make ${state.keymap}`;
+    setStatus(`Enregistré dans ${r.path}${r.backup ? " (sauvegarde : " + r.backup + ")" : ""} — compile avec : ${cmd}`);
+  } catch (err) { alert("Échec de l'enregistrement : " + err.message); }
+}
+
+function download() {
+  const blob = new Blob([generateFile()], { type: "text/x-c" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "keymap.c"; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function confirmDiscard() { return !state.dirty || confirm("Abandonner les modifications non enregistrées ?"); }
+
+$("saveBtn").onclick = save;
+$("downloadBtn").onclick = download;
+$("copyBtn").onclick = async () => { await navigator.clipboard.writeText(generateFile()); setStatus("Code copié dans le presse-papiers."); };
+$("openBtn").onclick = () => { if (confirmDiscard()) $("fileInput").click(); };
+$("fileInput").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { load(await f.text(), f.name); } catch (err) { alert(err.message); }
+  e.target.value = "";
+};
+$("reloadBtn").onclick = () => { if (confirmDiscard()) loadFromServer(state.keymap).catch(err => alert(err.message)); };
+$("kmSelect").onchange = e => {
+  if (!confirmDiscard()) { e.target.value = state.keymap; return; }
+  loadFromServer(e.target.value).catch(err => alert(err.message));
+};
+$("osLayout").value = state.os;
+$("osLayout").onchange = e => { state.os = e.target.value; localStorage.setItem("dactyl-remap-os", state.os); if (state.cat === "azsym" && state.os !== "azerty") state.cat = "alpha"; renderAll(); };
+$("search").oninput = () => { renderCats(); renderPalette(); };
+$("wrapSelect").onchange = () => { $("wrapLayerField").hidden = $("wrapSelect").value !== "LT"; };
+$("rawInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (e.target.value.trim()) assign(e.target.value); } });
+$("rawInput").addEventListener("blur", e => { const v = e.target.value.trim(); if (v && state.sel != null && normalize(v) !== state.layers[state.layer].keys[state.sel]) assign(v, { advance: false }); });
+$("captureBtn").onclick = () => setCapture(!state.capture);
+$("testBtn").onclick = () => setTest(!state.test);
+$("thumbSlot").onchange = e => setThumbSlot(e.target.value);
+$("noneBtn").onclick = () => assign("KC_NO", { advance: false });
+$("trnsBtn").onclick = () => assign("KC_TRNS", { advance: false });
+window.addEventListener("beforeunload", e => { if (state.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ------------------------------------------------------------------ *
+ *  Lecture directe du clavier (WebHID, protocole VIA/Vial)           *
+ *  - keymap réellement enregistrée dans le Pico                      *
+ *  - état électrique de la matrice : une touche s'allume dès que le  *
+ *    contact se ferme, même si elle est mappée sur KC_NO             *
+ * ------------------------------------------------------------------ */
+const HID_NAMES = {};   // code numérique de base (0x00-0xFF) -> nom QMK
+(() => {
+  const set = (v, n) => { HID_NAMES[v] = n; };
+  set(0x00, "KC_NO"); set(0x01, "KC_TRNS");
+  for (let i = 0; i < 26; i++) set(0x04 + i, "KC_" + String.fromCharCode(65 + i));
+  for (let i = 1; i <= 9; i++) set(0x1D + i, "KC_" + i);
+  set(0x27, "KC_0");
+  ["KC_ENT", "KC_ESC", "KC_BSPC", "KC_TAB", "KC_SPC", "KC_MINS", "KC_EQL", "KC_LBRC", "KC_RBRC", "KC_BSLS", "KC_NUHS",
+   "KC_SCLN", "KC_QUOT", "KC_GRV", "KC_COMM", "KC_DOT", "KC_SLSH", "KC_CAPS"].forEach((n, i) => set(0x28 + i, n));
+  for (let i = 1; i <= 12; i++) set(0x39 + i, "KC_F" + i);
+  ["KC_PSCR", "KC_SCRL", "KC_PAUS", "KC_INS", "KC_HOME", "KC_PGUP", "KC_DEL", "KC_END", "KC_PGDN", "KC_RGHT", "KC_LEFT",
+   "KC_DOWN", "KC_UP", "KC_NUM", "KC_PSLS", "KC_PAST", "KC_PMNS", "KC_PPLS", "KC_PENT"].forEach((n, i) => set(0x46 + i, n));
+  for (let i = 1; i <= 9; i++) set(0x58 + i, "KC_P" + i);
+  set(0x62, "KC_P0"); set(0x63, "KC_PDOT"); set(0x64, "KC_NUBS"); set(0x65, "KC_APP"); set(0x67, "KC_PEQL");
+  for (let i = 13; i <= 24; i++) set(0x68 + i - 13, "KC_F" + i);
+  [[0xA8, "KC_MUTE"], [0xA9, "KC_VOLU"], [0xAA, "KC_VOLD"], [0xAB, "KC_MNXT"], [0xAC, "KC_MPRV"], [0xAD, "KC_MSTP"],
+   [0xAE, "KC_MPLY"], [0xB1, "KC_MAIL"], [0xB2, "KC_CALC"], [0xB3, "KC_MYCM"], [0xB4, "KC_WSCH"],
+   [0xBD, "KC_BRIU"], [0xBE, "KC_BRID"]].forEach(([v, n]) => set(v, n));
+  ["KC_LCTL", "KC_LSFT", "KC_LALT", "KC_LGUI", "KC_RCTL", "KC_RSFT", "KC_RALT", "KC_RGUI"].forEach((n, i) => set(0xE0 + i, n));
+})();
+const SPECIAL_CODES = { 0x7C00: "QK_BOOT", 0x7C01: "QK_RBT", 0x7C03: "EE_CLR", 0x7C16: "QK_GESC", 0x7013: "NK_TOGG", 0x7C79: "QK_REP" };
+const hex4 = v => "0x" + v.toString(16).toUpperCase().padStart(4, "0");
+const basicName = v => HID_NAMES[v] || hex4(v);
+// mods sur 5 bits : 1=Ctrl 2=Maj 4=Alt 8=Win, 0x10 = côté droit
+function modList(m) {
+  const side = m & 0x10 ? "R" : "L";
+  return [[1, "CTL"], [2, "SFT"], [4, "ALT"], [8, "GUI"]].filter(([b]) => m & b).map(([, n]) => side + n);
+}
+function decodeKeycode(v, names) {
+  const layer = n => names[n] !== undefined ? names[n] : String(n);
+  if (v <= 0xFF) return basicName(v);
+  if (SPECIAL_CODES[v]) return SPECIAL_CODES[v];
+  if (v >= 0x0100 && v <= 0x1FFF) {          // Maj(…), AltGr(…), combinaisons
+    let out = basicName(v & 0xFF);
+    for (const m of modList((v >> 8) & 0x1F).reverse()) out = `${m}(${out})`;
+    return out;
+  }
+  if (v >= 0x2000 && v <= 0x3FFF) {          // mod-tap
+    const mods = modList((v >> 8) & 0x1F), kc = basicName(v & 0xFF);
+    return mods.length === 1 ? `${mods[0]}_T(${kc})` : `MT(${mods.map(m => "MOD_" + m).join(" | ")}, ${kc})`;
+  }
+  if (v >= 0x4000 && v <= 0x4FFF) return `LT(${layer((v >> 8) & 0x0F)}, ${basicName(v & 0xFF)})`;
+  const ranges = [[0x5200, "TO"], [0x5220, "MO"], [0x5240, "DF"], [0x5260, "TG"], [0x5280, "OSL"], [0x52C0, "TT"]];
+  for (const [base, fn] of ranges) if (v >= base && v < base + 0x20) return `${fn}(${layer(v - base)})`;
+  if (v >= 0x52A0 && v < 0x52C0) return `OSM(${modList(v - 0x52A0).map(m => "MOD_" + m).join(" | ")})`;
+  return hex4(v);                             // code non reconnu : gardé tel quel (valide en C)
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let hidChain = Promise.resolve();
+// Envoie une requête de 32 octets et attend la réponse (une seule requête à la fois)
+function hidCmd(bytes) {
+  const run = () => new Promise((resolve, reject) => {
+    const dev = usb.dev;
+    if (!dev) return reject(new Error("clavier non connecté"));
+    const buf = new Uint8Array(32); buf.set(bytes);
+    const done = () => { clearTimeout(timer); dev.removeEventListener("inputreport", onReport); };
+    const onReport = e => { done(); resolve(new Uint8Array(e.data.buffer.slice(e.data.byteOffset, e.data.byteOffset + e.data.byteLength))); };
+    const timer = setTimeout(() => { done(); reject(new Error("le clavier ne répond pas")); }, 1500);
+    dev.addEventListener("inputreport", onReport);
+    dev.sendReport(0, buf).catch(err => { done(); reject(err); });
+  });
+  const p = hidChain.then(run, run);
+  hidChain = p.catch(() => {});
+  return p;
+}
+
+function usbUi(msg, mode) {
+  $("usbPanel").hidden = false;
+  $("usbPanel").className = mode || "";
+  $("usbState").textContent = msg;
+  $("usbBtn").textContent = usb.dev ? "Clavier connecté" : "Connecter le clavier (USB)";
+  $("usbBtn").classList.toggle("on", !!usb.dev);
+  for (const id of ["usbResetSeen", "usbReload", "usbClose"]) $(id).disabled = !usb.dev;
+  const list = [...usb.pressed].sort((a, b) => a - b).map(i => {
+    const code = state.layers[state.layer] ? state.layers[state.layer].keys[i] : "";
+    return `R${Math.floor(i / COLS)} C${i % COLS} (${code})`;
+  });
+  $("usbPressed").textContent = list.length ? list.join(", ") : "—";
+  $("usbSeen").textContent = usb.dev ? `Touches détectées : ${usb.seen.size} / ${NKEYS}` : "";
+}
+
+async function usbConnect() {
+  if (usb.dev) return;
+  if (!("hid" in navigator)) { alert("WebHID n'est pas disponible dans ce navigateur : ouvre la page dans Chrome, Chromium ou Edge."); return; }
+  let devs;
+  try { devs = await navigator.hid.requestDevice({ filters: [{ usagePage: 0xFF60, usage: 0x61 }] }); }
+  catch (err) { alert("Sélection annulée : " + err.message); return; }
+  const dev = devs && devs[0];
+  if (!dev) return;
+  try { if (!dev.opened) await dev.open(); }
+  catch (err) {
+    alert("Impossible d'ouvrir le clavier (" + err.message + ").\n\nSous Linux, il faut autoriser l'accès au périphérique HID : voir la règle udev de Vial " +
+          "(https://get.vial.today/manual/linux-udev.html), puis débrancher / rebrancher le clavier.");
+    return;
+  }
+  usb.dev = dev; usb.unlocked = false; usb.pressed.clear(); usb.seen.clear();
+  const run = ++usb.run;
+  try {
+    usbUi("Lecture de la keymap…", "waiting");
+    await usbReadKeymap();
+    await usbUnlockAndPoll(run);
+  } catch (err) {
+    if (usb.run === run) { usbUi("Erreur : " + err.message); await usbDisconnect(); usbUi("Erreur : " + err.message); }
+  }
+}
+
+async function usbDisconnect(msg) {
+  usb.run++;
+  const dev = usb.dev; usb.dev = null; usb.unlocked = false; usb.pressed.clear();
+  if (dev && dev.opened) { try { await dev.close(); } catch {} }
+  renderBoard(); usbUi(msg || "Non connecté");
+}
+
+// Lit toutes les couches enregistrées (EEPROM) et les charge dans l'éditeur
+async function usbReadKeymap() {
+  const r = await hidCmd([0x11]);                 // id_dynamic_keymap_get_layer_count
+  if (r[0] !== 0x11) throw new Error("ce firmware ne parle pas VIA/Vial");
+  const nLayers = r[1], total = nLayers * NKEYS * 2, bytes = new Uint8Array(total);
+  for (let off = 0; off < total; off += 28) {
+    const size = Math.min(28, total - off);
+    const res = await hidCmd([0x12, off >> 8, off & 0xFF, size]);   // id_dynamic_keymap_get_buffer
+    bytes.set(res.slice(4, 4 + size), off);
+  }
+  const oldNames = state.layers.map(l => l.name);
+  const names = Array.from({ length: nLayers }, (_, i) => oldNames[i] !== undefined ? oldNames[i] : String(i));
+  let layers = [];
+  for (let l = 0; l < nLayers; l++) {
+    const keys = [];
+    for (let k = 0; k < NKEYS; k++) { const o = (l * NKEYS + k) * 2; keys.push(normalize(decodeKeycode((bytes[o] << 8) | bytes[o + 1], names))); }
+    layers.push({ name: names[l], macro: (state.layers[l] && state.layers[l].macro) || "LAYOUT", keys });
+  }
+  // couches de fin entièrement vides (remplissage Vial) : inutile de les afficher
+  while (layers.length > 1 && layers[layers.length - 1].keys.every(c => c === "KC_TRNS" || c === "KC_NO")) layers.pop();
+  if (state.dirty && !confirm("Remplacer les modifications non enregistrées par la keymap lue dans le clavier ?")) return;
+  if (!state.pre) state.pre = "#include QMK_KEYBOARD_H\n\n";
+  Object.assign(state, { layers, layer: Math.min(state.layer, layers.length - 1), undo: [], warnings: [] });
+  state.dirty = false;
+  renderAll();
+  setStatus(`Keymap lue dans le clavier : ${layers.length} couche(s) affichée(s) sur ${nLayers}.`);
+}
+
+async function usbUnlockAndPoll(run) {
+  const st = await hidCmd([0xFE, 0x05]);           // vial_get_unlock_status
+  usb.unlocked = st[0] === 1;
+  usb.combo = [];
+  for (let i = 2; i + 1 < st.length && st[i] !== 0xFF && st[i + 1] !== 0xFF; i += 2) usb.combo.push(st[i] * COLS + st[i + 1]);
+  if (!usb.unlocked) {
+    // Vial interdit de lire la matrice tant que le clavier n'est pas déverrouillé (anti-keylogger)
+    const where = usb.combo.map(i => `R${Math.floor(i / COLS)} C${i % COLS}`).join(" + ");
+    renderBoard();
+    usbUi(`Pour voir les appuis, maintiens les touches entourées (${where}) ~5 s…`, "waiting");
+    $("usbProgress").hidden = false;
+    await hidCmd([0xFE, 0x06]);                    // vial_unlock_start
+    while (usb.run === run) {
+      await sleep(100);
+      const p = await hidCmd([0xFE, 0x07]);        // vial_unlock_poll
+      $("usbProgress").value = 50 - p[2];
+      if (p[0] === 1) { usb.unlocked = true; break; }
+    }
+    $("usbProgress").hidden = true;
+    if (usb.run !== run) return;
+  }
+  renderBoard();
+  usbUi("Connecté : appuie sur les touches du Dactyl", "live");
+  while (usb.run === run) {
+    const r = await hidCmd([0x02, 0x03]);          // id_get_keyboard_value / id_switch_matrix_state
+    const now = new Set();
+    for (let row = 0; row < ROWS; row++) {
+      const v = (r[2 + row * 2] << 8) | r[3 + row * 2];
+      for (let c = 0; c < COLS; c++) if (v & (1 << c)) now.add(row * COLS + c);
+    }
+    const changed = now.size !== usb.pressed.size || [...now].some(i => !usb.pressed.has(i));
+    if (changed) {
+      usb.pressed = now;
+      for (const i of now) usb.seen.add(i);
+      if (now.size === 1) { state.sel = [...now][0]; renderSel(); }
+      renderBoard();
+      usbUi("Connecté : appuie sur les touches du Dactyl", "live");
+    }
+    await sleep(20);
+  }
+}
+
+$("usbBtn").onclick = usbConnect;
+$("usbClose").onclick = () => usbDisconnect();
+$("usbResetSeen").onclick = () => { usb.seen.clear(); renderBoard(); usbUi($("usbState").textContent, $("usbPanel").className); };
+$("usbReload").onclick = () => usbReadKeymap().catch(err => alert(err.message));
+if ("hid" in navigator) navigator.hid.addEventListener("disconnect", e => { if (e.device === usb.dev) usbDisconnect("Clavier débranché"); });
+
+(async function init() {
+  try { applyLayout(JSON.parse(localStorage.getItem("dactyl-remap-layout") || "null")); } catch {}
+  try {
+    const { keymaps } = await api("/api/keymaps");
+    if (!keymaps.length) throw new Error("aucune keymap");
+    state.server = true;
+    try { applyLayout(await api("/api/layout")); } catch {}
+    $("kmSelect").innerHTML = keymaps.map(n => `<option>${n}</option>`).join("");
+    const first = keymaps.includes("vial") ? "vial" : keymaps[0];
+    $("kmSelect").value = first;
+    await loadFromServer(first);
+  } catch {
+    // Page ouverte sans le serveur : édition via Ouvrir… / Télécharger
+    $("serverGroup").hidden = true;
+    load(DEFAULT_FILE, "");
+    setStatus("Mode hors ligne : « Ouvrir… » un keymap.c, puis « Télécharger ». Lance « make remap » pour enregistrer directement.");
+  }
+})();
+</script>
+</body>
+</html>
