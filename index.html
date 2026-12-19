@@ -24,6 +24,7 @@
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
   .group { display: flex; align-items: center; gap: 6px; }
   .spacer { flex: 1; }
+  .group.wiring label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; cursor: pointer; }
   button, select, input[type=text] { font: inherit; color: inherit; background: var(--key); border: 1px solid var(--key-edge); border-radius: 6px; padding: 5px 10px; }
   button { cursor: pointer; }
   button:hover { border-color: var(--accent); }
@@ -105,6 +106,19 @@
     <button id="downloadBtn" title="Télécharger keymap.c">Télécharger</button>
     <button id="copyBtn">Copier le C</button>
     <input type="file" id="fileInput" accept=".c,.h,.txt" hidden>
+  </div>
+  <div class="group">
+    <label for="presetSelect">Préconfiguration</label>
+    <select id="presetSelect" title="Remplace toutes les couches (Ctrl+Z pour annuler)">
+      <option value="">Choisir…</option>
+      <option value="azerty">AZERTY (FR) complet</option>
+    </select>
+  </div>
+  <div class="group wiring" title="Si le clavier flashé tape la mauvaise touche (ex. Tab donne ^). Les touches restent à leur place à l'écran : seule la keymap générée change, à reflasher ensuite.">
+    <span>Câblage</span>
+    <label><input type="checkbox" id="wSwap"> moitiés inversées</label>
+    <label><input type="checkbox" id="wMirrorL"> gauche retournée</label>
+    <label><input type="checkbox" id="wMirrorR"> droite retournée</label>
   </div>
   <div class="group">
     <button id="usbBtn" title="Lire directement le Pico en USB (Chrome/Edge, firmware Vial) : keymap enregistrée + touches réellement appuyées">Connecter le clavier (USB)</button>
@@ -210,19 +224,32 @@
 
 /* ------------------------------------------------------------------ *
  *  Géométrie du clavier (unités = largeur d'une touche)              *
- *  Matrice : 6 rangées x 12 colonnes. C0-C5 = moitié droite (Pico),  *
- *  C6-C11 = moitié gauche. R5 = pouces.                              *
+ *  Matrice : 6 rangées x 12 colonnes. C0-C5 = moitié gauche (Pico,   *
+ *  GP0-GP5), C6-C11 = moitié droite (GP11-GP6). R5 = pouces.         *
  *  Ajuste ces valeurs si le dessin ne colle pas à ton boîtier.       *
  * ------------------------------------------------------------------ */
 const ROWS = 6, COLS = 12;
 // Décalage vertical des colonnes de la moitié gauche, de l'extérieur vers l'intérieur
 const STAGGER = [0.45, 0.45, 0.15, 0, 0.15, 0.3];
 const RIGHT_X = 9.4;          // début de la moitié droite (laisse la place aux pouces)
-// Sens physique des colonnes (vérifié sur le clavier) :
-//   moitié droite : C0 au bord extérieur (à droite), C5 près du centre
-//   moitié gauche : C6 au bord extérieur (à gauche), C11 près du centre (à confirmer)
-// Mettre MIRROR.<moitié> à false/true si une moitié tape « à l'envers ».
+// Sens physique des colonnes d'après le schéma de câblage (WIRING tout à false) :
+//   moitié gauche (Pico) : C0 = GP0 au bord extérieur (à gauche), C5 = GP5 près du centre
+//   moitié droite        : C6 = GP11 au bord extérieur (à droite), C11 = GP6 près du centre
+// Si le clavier est câblé autrement (ex. Tab donne ^), coche l'option « Câblage » de l'interface.
+//   swap        : les moitiés sont inversées (C0-C5 = moitié droite)
+//   mirrorLeft  : colonnes de la moitié gauche dans l'autre sens (bord <-> centre)
+//   mirrorRight : idem pour la moitié droite
+const WIRING = { swap: false, mirrorLeft: false, mirrorRight: false };
+// LEFT_LOW : true si C0-C5 est la moitié gauche. MIRROR.<moitié> : true si la colonne de plus
+// petit indice de la moitié est à droite à l'écran. Dérivés de WIRING par applyWiring().
+let LEFT_LOW = true;
 const MIRROR = { left: false, right: true };
+function applyWiring() {
+  LEFT_LOW = !WIRING.swap;
+  MIRROR.left = WIRING.mirrorLeft;
+  MIRROR.right = !WIRING.mirrorRight;
+}
+const isLeft = c => (c < 6) === LEFT_LOW;
 
 // Bloc pouce du Dactyl Manuform (6 touches), d'après dactyl-manuform.clj : position du centre
 // de chaque touche en mm par rapport à l'origine du pouce (main droite, y vers l'avant) et
@@ -236,32 +263,39 @@ const THUMB_SLOTS = {
   bl: { n: 6, mm: [-56.3, -43.3], rot: 52, name: "bas, vers le centre" },
 };
 const MM_PER_U = 17;          // < 19 mm car le bloc est incliné : vue de dessus, il paraît plus serré
-// Câblage par défaut des pouces (colonne -> emplacement). Le vrai câblage se règle dans
-// l'interface (« Emplacement physique ») et est enregistré dans tools/remap/layout.json.
-const DEFAULT_THUMBS = {
-  right: { 0: "tr", 1: "tl", 2: "mr", 3: "ml", 4: "br", 5: "bl" },
-  left:  { 6: "tr", 7: "tl", 8: "mr", 9: "ml", 10: "br", 11: "bl" },
-};
-let THUMB_MAP = JSON.parse(JSON.stringify(DEFAULT_THUMBS));
+// Câblage par défaut des pouces, par moitié : indice dans la moitié (colonne % 6) -> emplacement.
+// Le vrai câblage se règle dans l'interface (« Emplacement physique ») et est enregistré
+// dans layout.json (avec WIRING).
+const DEFAULT_THUMB = { 0: "tr", 1: "tl", 2: "mr", 3: "ml", 4: "br", 5: "bl" };
+let THUMB_MAP = { left: { ...DEFAULT_THUMB }, right: { ...DEFAULT_THUMB } };
+// Positions de la matrice sans touche physique : la rangée R4 n'a que 4 touches par moitié
+// (les 2 colonnes côté centre manquent). Elles restent dans LAYOUT() mais en KC_NO.
+const ABSENT = new Set();
+function computeAbsent() {
+  ABSENT.clear();
+  for (const left of [true, false]) for (const vis of left ? [4, 5] : [0, 1]) ABSENT.add(4 * COLS + colAt(left, vis));
+}
 
 // position à l'écran (0..5, de gauche à droite) d'une colonne dans sa moitié, et inverse
 function visOf(c) {
-  return c >= 6 ? (MIRROR.left ? 11 - c : c - 6) : (MIRROR.right ? 5 - c : c);
+  const local = c % 6;
+  return MIRROR[isLeft(c) ? "left" : "right"] ? 5 - local : local;
 }
 function colAt(left, vis) {
-  return left ? (MIRROR.left ? 11 - vis : 6 + vis) : (MIRROR.right ? 5 - vis : vis);
+  const base = left === LEFT_LOW ? 0 : 6;
+  return base + (MIRROR[left ? "left" : "right"] ? 5 - vis : vis);
 }
 
 // Renvoie le coin haut-gauche (avant rotation) et la rotation, appliquée autour du centre
 function keyGeometry(r, c) {
-  const left = c >= 6;
+  const left = isLeft(c);
   if (r < 5) {
     const vis = visOf(c);                         // 0..5 de gauche à droite à l'écran
     const off = left ? STAGGER[vis] : STAGGER[5 - vis];
     return { x: (left ? 0 : RIGHT_X) + vis, y: r + off, rot: 0 };
   }
   // Origine du pouce : coin bas, côté centre, de la colonne de l'index (2e en partant du centre)
-  const slot = THUMB_SLOTS[THUMB_MAP[left ? "left" : "right"][c]];
+  const slot = THUMB_SLOTS[THUMB_MAP[left ? "left" : "right"][c % 6]];
   const oy = 4 + STAGGER[4] + 1 + 3 / MM_PER_U;
   const ox = left ? 4 - 6 / MM_PER_U : RIGHT_X + 2 + 6 / MM_PER_U;
   const dx = slot.mm[0] / MM_PER_U, dy = -slot.mm[1] / MM_PER_U;
@@ -279,7 +313,39 @@ function buildVisualOrder() {
     VISUAL_ORDER.push(...row);
   }
 }
-buildVisualOrder();
+applyWiring(); computeAbsent(); buildVisualOrder();
+
+// Identifiant physique d'une position de la matrice (indépendant du câblage)
+function physId(idx) {
+  const r = Math.floor(idx / COLS), c = idx % COLS, side = isLeft(c) ? "L" : "R";
+  return r < 5 ? `${r}${side}${visOf(c)}` : `5${side}${THUMB_MAP[side === "L" ? "left" : "right"][c % 6]}`;
+}
+
+// Change le câblage en gardant chaque touche à sa place physique : les codes sont déplacés
+// dans la matrice pour que le firmware généré tape la bonne touche.
+function setWiring(next) {
+  const before = Array.from({ length: NKEYS }, (_, i) => physId(i));
+  for (const side of ["left", "right"]) {
+    const was = side === "left" ? WIRING.mirrorLeft : WIRING.mirrorRight;
+    const now = side === "left" ? next.mirrorLeft : next.mirrorRight;
+    // les pouces partagent les fils de colonne : une moitié retournée retourne aussi leur ordre
+    if (was !== now) { const m = THUMB_MAP[side], r = {}; for (let l = 0; l < 6; l++) r[5 - l] = m[l]; THUMB_MAP[side] = r; }
+  }
+  Object.assign(WIRING, next);
+  applyWiring(); computeAbsent(); buildVisualOrder();
+  const where = {};
+  for (let i = 0; i < NKEYS; i++) where[physId(i)] = i;
+  const move = i => where[before[i]];
+  const remap = layers => { for (const L of layers) { const k = Array(NKEYS); L.keys.forEach((code, i) => { k[move(i)] = code; }); L.keys = k; } return layers; };
+  if (state.layers.length) {
+    remap(state.layers);
+    state.undo = state.undo.map(s => JSON.stringify(remap(JSON.parse(s))));
+    markDirty();
+  }
+  if (state.sel != null) state.sel = move(state.sel);
+  saveLayout();
+  renderAll();
+}
 
 /* ------------------------------------------------------------------ *
  *  Catalogue des codes                                               *
@@ -509,9 +575,12 @@ function generateArray(layers) {
   layers.forEach((layer, li) => {
     const w = Math.max(...layer.keys.map(k => k.length)) + 1;
     out += `    [${layer.name}] = ${layer.macro}(\n`;
-    const rTxt = MIRROR.right ? "moitié droite : C0 (bord) -> C5 (centre)" : "moitié droite : C0 (centre) -> C5 (bord)";
-    const lTxt = MIRROR.left ? "moitié gauche : C6 (centre) -> C11 (bord)" : "moitié gauche : C6 (bord) -> C11 (centre)";
-    out += `        // ${rTxt.padEnd(6 * (w + 1) + 1)}${lTxt}\n`;
+    const half = lo => {
+      const left = (lo === 0) === LEFT_LOW, a = lo, b = lo + 5;
+      const edgeFirst = left ? colAt(true, 0) === a : colAt(false, 5) === a;
+      return `moitié ${left ? "gauche" : "droite"} : C${a} (${edgeFirst ? "bord" : "centre"}) -> C${b} (${edgeFirst ? "centre" : "bord"})`;
+    };
+    out += `        // ${half(0).padEnd(6 * (w + 1) + 1)}${half(6)}\n`;
     for (let r = 0; r < ROWS; r++) {
       const cells = [];
       for (let c = 0; c < COLS; c++) {
@@ -579,8 +648,9 @@ function assign(code, { advance = true } = {}) {
 }
 
 function advanceSel(step = 1) {
-  const i = VISUAL_ORDER.indexOf(state.sel);
-  state.sel = VISUAL_ORDER[(i + step + NKEYS) % NKEYS];
+  let i = VISUAL_ORDER.indexOf(state.sel);
+  do i = (i + step + NKEYS) % NKEYS; while (ABSENT.has(VISUAL_ORDER[i]));
+  state.sel = VISUAL_ORDER[i];
   renderBoard(); renderSel();
 }
 
@@ -599,7 +669,9 @@ function renderBoard() {
   let maxX = 0, maxY = 0;
   const L = state.layers[state.layer];
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const idx = r * COLS + c, g = keyGeometry(r, c), code = L.keys[idx];
+    const idx = r * COLS + c;
+    if (ABSENT.has(idx)) continue;
+    const g = keyGeometry(r, c), code = L.keys[idx];
     const lab = labelOf(code);
     const el = document.createElement("div");
     el.className = "key " + lab.cls + (idx === state.sel ? " sel" : "");
@@ -625,8 +697,8 @@ function renderBoard() {
     maxX = Math.max(maxX, g.x + 1.4); maxY = Math.max(maxY, g.y + 1.6);
   }
   const lbl = (txt, x) => { const d = document.createElement("div"); d.className = "half-label"; d.textContent = txt; d.style.left = x * U + "px"; d.style.top = "0px"; board.appendChild(d); };
-  lbl(`Moitié gauche · C${colAt(true, 0)} → C${colAt(true, 5)}`, 0);
-  lbl(`Moitié droite (Pico) · C${colAt(false, 0)} → C${colAt(false, 5)}`, RIGHT_X);
+  lbl(`Moitié gauche (Pico) · C${colAt(true, 0)} → C${colAt(true, 5)}`, 0);
+  lbl(`Moitié droite · C${colAt(false, 0)} → C${colAt(false, 5)}`, RIGHT_X);
   board.style.width = maxX * U + "px";
   board.style.height = (maxY + 0.3) * U + "px";
 }
@@ -737,7 +809,7 @@ function renderSel() {
   if (state.sel == null) { info.textContent = "Clique une touche du clavier ci-dessus."; raw.value = ""; return; }
   const r = Math.floor(state.sel / COLS), c = state.sel % COLS;
   const code = state.layers[state.layer].keys[state.sel];
-  const half = c >= 6 ? "moitié gauche" : "moitié droite";
+  const half = isLeft(c) ? "moitié gauche" : "moitié droite";
   info.innerHTML = "";
   const d = document.createElement("div"); d.className = "current"; d.textContent = code;
   info.append(`R${r} · C${c} (${half}${r === 5 ? ", pouce" : ""}) — couche ${state.layers[state.layer].name}`, d);
@@ -745,38 +817,45 @@ function renderSel() {
   const tf = $("thumbField");
   tf.hidden = r !== 5;
   if (r === 5) {
-    const side = c >= 6 ? "left" : "right";
+    const side = isLeft(c) ? "left" : "right";
     $("thumbSlot").innerHTML = Object.entries(THUMB_SLOTS).sort((a, b) => a[1].n - b[1].n)
       .map(([id, sl]) => `<option value="${id}">Pouce ${sl.n} — ${sl.name}</option>`).join("");
-    $("thumbSlot").value = THUMB_MAP[side][c];
+    $("thumbSlot").value = THUMB_MAP[side][c % 6];
   }
 }
 
 function setThumbSlot(slotId) {
-  const c = state.sel % COLS, side = c >= 6 ? "left" : "right", map = THUMB_MAP[side];
+  const c = state.sel % COLS, l = c % 6, side = isLeft(c) ? "left" : "right", map = THUMB_MAP[side];
   const other = Object.keys(map).find(k => map[k] === slotId);
-  map[other] = map[c]; map[c] = slotId;
+  map[other] = map[l]; map[l] = slotId;
   buildVisualOrder(); renderBoard(); renderSel(); saveLayout();
 }
 
 async function saveLayout() {
-  const body = JSON.stringify({ thumbs: THUMB_MAP }, null, 2);
-  localStorage.setItem("dactyl-remap-layout", body);
+  const body = JSON.stringify({ wiring: WIRING, thumbs: THUMB_MAP }, null, 2);
+  try { localStorage.setItem("dactyl-remap-layout", body); } catch {}
   if (!state.server) return;
-  try { await api("/api/layout", { method: "POST", body, headers: { "Content-Type": "application/json" } }); setStatus("Emplacement des pouces enregistré dans tools/remap/layout.json"); }
+  try { await api("/api/layout", { method: "POST", body, headers: { "Content-Type": "application/json" } }); setStatus("Câblage et pouces enregistrés dans layout.json"); }
   catch (err) { alert("Échec de l'enregistrement du placement : " + err.message); }
 }
 
+// Chargement au démarrage (layout.json / navigateur) : ne déplace aucun code
 function applyLayout(obj) {
-  if (!obj || !obj.thumbs) return;
+  if (!obj) return;
+  if (obj.wiring) for (const k of Object.keys(WIRING)) WIRING[k] = !!obj.wiring[k];
   for (const side of ["left", "right"]) {
-    const m = obj.thumbs[side], def = DEFAULT_THUMBS[side];
+    const m = obj.thumbs && obj.thumbs[side];
     if (!m) continue;
-    const cols = Object.keys(def), slots = cols.map(k => m[k]);
+    const local = {};
+    for (const [k, v] of Object.entries(m)) local[Number(k) % 6] = v;   // anciens fichiers : colonnes 0-11
+    const slots = [0, 1, 2, 3, 4, 5].map(l => local[l]);
     // valide : chaque colonne a un emplacement, tous différents
-    if (slots.every(sl => THUMB_SLOTS[sl]) && new Set(slots).size === cols.length) THUMB_MAP[side] = { ...m };
+    if (slots.every(sl => THUMB_SLOTS[sl]) && new Set(slots).size === 6) THUMB_MAP[side] = local;
   }
-  buildVisualOrder();
+  applyWiring(); computeAbsent(); buildVisualOrder(); syncWiringUi();
+}
+function syncWiringUi() {
+  $("wSwap").checked = WIRING.swap; $("wMirrorL").checked = WIRING.mirrorLeft; $("wMirrorR").checked = WIRING.mirrorRight;
 }
 
 // Mode test : la touche pressée sur le Dactyl s'allume (suppose que le firmware flashé = keymap affichée)
@@ -814,6 +893,69 @@ function renderWarnings() {
 }
 
 function renderCode() { $("code").textContent = generateFile(); renderWarnings(); }
+
+/* ------------------------------------------------------------------ *
+ *  Préconfigurations (codes positionnels, rangée par rangée C0..C11) *
+ * ------------------------------------------------------------------ */
+const PRESETS = {
+  azerty: {
+    os: "azerty",
+    // Positions physiques, indépendantes du câblage. Rangées R0-R4 : 12 touches telles qu'on les
+    // voit, de gauche à droite (moitié gauche puis moitié droite) ; « _ » = pas de touche.
+    // Pouces : par emplacement (tr, tl, ml, mr, br, bl, voir THUMB_SLOTS).
+    layers: [
+      { rows: [
+          "ESC 1 2 3 4 5        6 7 8 9 0 MINS",
+          "TAB Q W E R T        Y U I O P LBRC",
+          "LCTL A S D F G       H J K L SCLN QUOT",
+          "LSFT Z X C V B       N M COMM DOT SLSH RSFT",
+          "NUBS GRV LGUI LALT _ _   _ _ EQL APP RBRC NUHS",   // flèches : couche 1
+        ],
+        left:  { tr: "KC_SPC", tl: "KC_BSPC", mr: "KC_LCTL", ml: "MO(1)", br: "KC_HOME", bl: "KC_END" },
+        right: { tr: "KC_ENT", tl: "KC_DEL", mr: "KC_RALT", ml: "MO(1)", br: "KC_PGUP", bl: "KC_PGDN" } },
+      { rows: [
+          "QK_BOOT F1 F2 F3 F4 F5   F6 F7 F8 F9 F10 F11",
+          "TRNS MUTE VOLD VOLU MPLY MNXT   TRNS HOME UP END PSCR F12",
+          "CAPS TRNS TRNS TRNS TRNS TRNS   TRNS LEFT DOWN RGHT INS TRNS",
+          "TRNS TRNS TRNS TRNS TRNS TRNS   TRNS TRNS TRNS TRNS TRNS TRNS",
+          "TRNS TRNS TRNS TRNS _ _   _ _ TRNS TRNS TRNS TRNS",
+        ] },
+    ],
+  },
+};
+
+// Traduit une préconfiguration physique en codes de matrice, selon le câblage actuel
+function presetKeys(def) {
+  const keys = Array(NKEYS).fill("KC_TRNS");
+  const full = t => t === "_" ? "KC_NO" : /^(KC_|QK_|MO\(|TG\(|TO\(|OSL\(|TT\(|LT\()/.test(t) ? t : "KC_" + t;
+  def.rows.forEach((line, r) => {
+    const t = line.trim().split(/\s+/);
+    if (t.length !== 12) throw new Error(`Préconfiguration : rangée ${r} a ${t.length} touches au lieu de 12`);
+    t.forEach((tok, i) => { keys[r * COLS + colAt(i < 6, i % 6)] = normalize(full(tok)); });
+  });
+  for (const side of ["left", "right"]) {
+    if (!def[side]) continue;
+    for (let c = 0; c < COLS; c++) {
+      if (isLeft(c) !== (side === "left")) continue;
+      const code = def[side][THUMB_MAP[side][c % 6]];
+      if (code) keys[5 * COLS + c] = normalize(code);
+    }
+  }
+  for (const i of ABSENT) keys[i] = "KC_NO";
+  return keys;
+}
+
+function applyPreset(id) {
+  const p = PRESETS[id];
+  if (!p) return;
+  if (!confirm("Remplacer toutes les couches par la préconfiguration ? (Ctrl+Z pour annuler)")) return;
+  pushUndo();
+  const macro = (state.layers[0] && state.layers[0].macro) || "LAYOUT";
+  state.layers = p.layers.map((def, i) => ({ name: String(i), macro, keys: presetKeys(def) }));
+  state.layer = 0;
+  if (p.os && state.os !== p.os) { state.os = p.os; $("osLayout").value = p.os; localStorage.setItem("dactyl-remap-os", p.os); }
+  markDirty(); renderAll();
+}
 
 function renderAll() { renderLayers(); renderBoard(); renderCats(); renderPalette(); renderSel(); renderCode(); setStatus($("status").textContent); }
 
@@ -877,7 +1019,11 @@ document.addEventListener("keydown", e => {
   if (state.sel == null) return;
   const r = Math.floor(state.sel / COLS), c = state.sel % COLS;
   const vis = VISUAL_ORDER.indexOf(state.sel) % 12;
-  const at = (row, v) => VISUAL_ORDER[row * 12 + v];
+  // touche la plus proche de la colonne visée qui existe physiquement
+  const at = (row, v) => {
+    for (let d = 0; d < 12; d++) for (const w of [v - d, v + d])
+      if (w >= 0 && w < 12 && !ABSENT.has(VISUAL_ORDER[row * 12 + w])) return VISUAL_ORDER[row * 12 + w];
+  };
   if (e.key === "ArrowLeft") { e.preventDefault(); state.sel = at(r, Math.max(0, vis - 1)); }
   else if (e.key === "ArrowRight") { e.preventDefault(); state.sel = at(r, Math.min(11, vis + 1)); }
   else if (e.key === "ArrowUp") { e.preventDefault(); state.sel = at(Math.max(0, r - 1), vis); }
@@ -908,8 +1054,8 @@ async function save() {
   try {
     const r = await api("/api/keymap?name=" + encodeURIComponent(state.keymap), { method: "POST", body: generateFile(), headers: { "Content-Type": "text/plain; charset=utf-8" } });
     state.dirty = false;
-    const cmd = state.keymap === "vial" ? "make  (ou make flash)" : `make ${state.keymap}`;
-    setStatus(`Enregistré dans ${r.path}${r.backup ? " (sauvegarde : " + r.backup + ")" : ""} — compile avec : ${cmd}`);
+    const cmd = `python3 flash.py${state.keymap === "vial" ? "" : " --keymap-name " + state.keymap}`;
+    setStatus(`Enregistré dans ${r.path}${r.backup ? " (sauvegarde : " + r.backup + ")" : ""} — compile et flashe avec : ${cmd}`);
   } catch (err) { alert("Échec de l'enregistrement : " + err.message); }
 }
 
@@ -936,6 +1082,12 @@ $("kmSelect").onchange = e => {
   if (!confirmDiscard()) { e.target.value = state.keymap; return; }
   loadFromServer(e.target.value).catch(err => alert(err.message));
 };
+$("presetSelect").onchange = e => { applyPreset(e.target.value); e.target.value = ""; };
+const onWiring = () => {
+  setWiring({ swap: $("wSwap").checked, mirrorLeft: $("wMirrorL").checked, mirrorRight: $("wMirrorR").checked });
+  setStatus("Câblage modifié : les codes ont été déplacés dans la matrice. Enregistre / télécharge puis reflashe.");
+};
+["wSwap", "wMirrorL", "wMirrorR"].forEach(id => { $(id).onchange = onWiring; });
 $("osLayout").value = state.os;
 $("osLayout").onchange = e => { state.os = e.target.value; localStorage.setItem("dactyl-remap-os", state.os); if (state.cat === "azsym" && state.os !== "azerty") state.cat = "alpha"; renderAll(); };
 $("search").oninput = () => { renderCats(); renderPalette(); };
@@ -1034,7 +1186,7 @@ function usbUi(msg, mode) {
     return `R${Math.floor(i / COLS)} C${i % COLS} (${code})`;
   });
   $("usbPressed").textContent = list.length ? list.join(", ") : "—";
-  $("usbSeen").textContent = usb.dev ? `Touches détectées : ${usb.seen.size} / ${NKEYS}` : "";
+  $("usbSeen").textContent = usb.dev ? `Touches détectées : ${usb.seen.size} / ${NKEYS - ABSENT.size}` : "";
 }
 
 async function usbConnect() {
@@ -1160,7 +1312,7 @@ if ("hid" in navigator) navigator.hid.addEventListener("disconnect", e => { if (
     // Page ouverte sans le serveur : édition via Ouvrir… / Télécharger
     $("serverGroup").hidden = true;
     load(DEFAULT_FILE, "");
-    setStatus("Mode hors ligne : « Ouvrir… » un keymap.c, puis « Télécharger ». Lance « make remap » pour enregistrer directement.");
+    setStatus("Mode hors ligne : « Ouvrir… » un keymap.c, puis « Télécharger ». Lance « python3 serve.py » pour enregistrer directement, puis « python3 flash.py ».");
   }
 })();
 </script>

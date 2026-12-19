@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Petit serveur local pour l'outil de remappage du Dactyl Pico.
 
-Sert tools/remap/index.html et permet à la page de lire / écrire
-keymaps/<nom>/keymap.c. N'écoute que sur 127.0.0.1.
+Sert index.html et permet à la page de lire / écrire
+firmware/source/keymaps/<nom>/keymap.c (compilé ensuite par flash.py).
+N'écoute que sur 127.0.0.1.
 
-    python3 tools/remap/serve.py            (ou : make remap)
-    python3 tools/remap/serve.py --port 9000 --no-browser
+    python3 serve.py
+    python3 serve.py --port 9000 --no-browser
 """
 import argparse
 import datetime
@@ -18,10 +19,10 @@ import urllib.parse
 import webbrowser
 
 HERE = pathlib.Path(__file__).resolve().parent
-KB_ROOT = HERE.parent.parent  # racine du dossier dactyl_pico
+KB_ROOT = HERE / "firmware" / "source"  # dossier du clavier (copié dans vial-qmk par flash.py)
 KEYMAPS = KB_ROOT / "keymaps"
-BACKUPS = KB_ROOT / "build" / "keymap-backups"
-LAYOUT = HERE / "layout.json"  # placement des pouces choisi dans l'interface
+BACKUPS = HERE / "build" / "keymap-backups"
+LAYOUT = HERE / "layout.json"  # câblage et placement des pouces choisis dans l'interface
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 MAX_BODY = 1024 * 1024
 
@@ -93,7 +94,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "JSON invalide"})
                 return
             LAYOUT.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            print(f"  -> écrit {LAYOUT.relative_to(KB_ROOT)}")
+            print(f"  -> écrit {LAYOUT.relative_to(HERE)}")
             self.send_json(200, {"ok": True})
             return
         if url.path != "/api/keymap":
@@ -115,11 +116,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             backup = BACKUPS / f"{path.parent.name}-{stamp}.c"
             shutil.copy2(path, backup)
         path.write_text(text, encoding="utf-8")
-        print(f"  -> écrit {path.relative_to(KB_ROOT)}")
+        print(f"  -> écrit {path.relative_to(HERE)}")
         self.send_json(200, {
             "ok": True,
-            "path": str(path.relative_to(KB_ROOT)),
-            "backup": str(backup.relative_to(KB_ROOT)) if backup else None,
+            "path": str(path.relative_to(HERE)),
+            "backup": str(backup.relative_to(HERE)) if backup else None,
         })
 
 

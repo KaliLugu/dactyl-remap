@@ -9,3 +9,12 @@
 
 Bootloader : double appui sur RESET, ou maintenir Échap (gauche) en branchant,
 ou Fn + Échap (QK_BOOT).
+
+## Compiler et flasher depuis le site de remappage
+
+    python3 serve.py      # édite la keymap, « Enregistrer » écrit keymaps/vial/keymap.c
+    python3 flash.py      # compile (vial-qmk + gcc ARM, ou Docker) et flashe
+
+`flash.py` passe le Pico en bootloader par USB grâce à la commande raw HID de
+`dactyl_pico.c` : plus besoin d'appuyer sur le clavier, sauf la première fois
+(le firmware déjà flashé ne connaît pas encore cette commande).
